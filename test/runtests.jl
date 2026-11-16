@@ -23,6 +23,18 @@ using SlateExtensionsBase: slate_render
         @test count("\\hphantom{\\begin{matrix}\\displaystyle", html) == 2
     end
 
+    @testset "MathJSON from the Compute Engine becomes GIAC source" begin
+        src = GiacSlate._giac_src
+        @test src(Any["x", Any["Add", "x", 1]]) == "(x*(x+1))"          # a variable before a bracket multiplies
+        @test src(Any["ω", "t"]) == "(omega*t)"
+        @test src(Any["Sin", "x"]) == "sin(x)"
+        @test src(Any["f", "x", "y"]) == "f(x,y)"                        # several arguments: a function call
+        @test src(Dict("num" => "1500.0")) == "1500"                     # an integral decimal stays exact
+        @test src(Dict("num" => "+3.25")) == "3.25"
+        @test src("x_1") == "x_1" && src("omega_n") == "omega_n"
+        @test src(Any["Divide", 1, "x"]) == "(1)/(x)"
+    end
+
     @testset "a note's math is left as written" begin
         @test GiacSlate._note_html(raw"if $a < b$ and **c**") == raw"if $a &lt; b$ and <strong>c</strong>"
         @test GiacSlate._note_html(raw"$**x**$") == raw"$**x**$"

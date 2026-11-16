@@ -18,17 +18,26 @@ const loadMathlive = () =>
     import("@cortex-js/compute-engine"),
   ]).then(([ml, ce]) => {
     if (ml.MathfieldElement) {
-      ml.MathfieldElement.fontsDirectory  = "https://cdn.jsdelivr.net/npm/mathlive/dist/fonts";
+      ml.MathfieldElement.fontsDirectory  = "https://cdn.jsdelivr.net/npm/mathlive@0.111.4/fonts";
       ml.MathfieldElement.soundsDirectory = null;
       if (ce.ComputeEngine) ml.MathfieldElement.computeEngine = new ce.ComputeEngine();
     }
     return ml;
   }));
 
+// A field's expression as MathJSON (a string; "" when empty): its LaTeX read by the Compute Engine,
+// which MathLive no longer does itself. What can't be read comes back as an ["Error", …] node.
+const mathJson = (ml, mf) => {
+  const tex = mf.getValue("latex-unstyled");
+  if (!tex.trim()) return "";
+  try { return JSON.stringify(ml.MathfieldElement.computeEngine.parse(tex).json); }
+  catch (e) { return JSON.stringify(["Error", `'${(e && e.message) || e}'`]); }
+};
+
 export default ({ value, set }) => {
   const mount = el => {
     if (!el || el._mf) return;                              // unmount (null) or already wired
-    loadMathlive().then(() => {
+    loadMathlive().then(ml => {
       if (el._mf) return;
       const mf = document.createElement("math-field");
       mf.style.cssText = "font-size:1.4rem;padding:6px 10px;min-width:260px;" +
@@ -38,10 +47,9 @@ export default ({ value, set }) => {
       // Restore the prior answer on (re-)mount without subscribing to `value` — a bind rebuild
       // preserves what the reader wrote, but a later server echo won't reset the field mid-edit.
       const init = value.peek ? value.peek() : value.value;
-      if (init) { try { mf.setValue(String(init), { format: "math-json" }); } catch (e) {} }
+      if (init) { try { mf.setValue(ml.MathfieldElement.computeEngine.box(JSON.parse(String(init))).latex); } catch (e) {} }
       mf.addEventListener("input", () => {
-        let mj = mf.getValue("math-json");
-        if (typeof mj !== "string") mj = JSON.stringify(mj);
+        const mj = mathJson(ml, mf);
         if (mj.indexOf('"Error"') !== -1) return;           // engine not ready / invalid — skip
         set(mj);
       });

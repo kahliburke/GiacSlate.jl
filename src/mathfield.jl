@@ -1,8 +1,8 @@
 # ---------------------------------------------------------------------------
 # MathLive → Giac bridge (proof-of-concept).
 #
-# A MathLive `<math-field>` emits the reader's expression as Compute-Engine
-# MathJSON (via `mf.getValue('math-json')`). This walks that JSON directly into
+# A MathLive `<math-field>`'s expression arrives as Compute-Engine MathJSON (the
+# front-end parses the field's LaTeX with the Compute Engine). This walks that JSON directly into
 # Giac/Xcas source text and parses it with `giac_eval`, returning a `GiacExpr`
 # (or `missing` for an empty field, so the autograder reads it as unanswered).
 #
@@ -32,7 +32,13 @@ const _MJ_FUN = Dict(
     "Gamma" => "Gamma", "Factorial" => "factorial",
 )
 
-_num_src(s::AbstractString) = replace(s, "+" => "")   # "+3.14" → "3.14"
+# "+3.14" → "3.14"; an integral decimal ("1500.0", as the Compute Engine writes 1.5×10³) stays an
+# exact integer for GIAC
+function _num_src(s::AbstractString)
+    t = replace(s, "+" => "")
+    m = match(r"^(-?\d+)\.0*$", t)
+    m === nothing ? t : String(m.captures[1])
+end
 _num_src(x) = string(x)
 
 # Math keyboards emit Greek letters as their unicode glyph (ω, α, θ, …), but to GIAC those
@@ -140,11 +146,18 @@ function _giac_fn(v::AbstractVector)::String
         # An accented/decorated variable (x̂, x̄, x⃗, ẋ) — GIAC has no matching symbol, so refuse
         # rather than invent a bogus `hat(x)` function that won't compute or compare.
         error("decorated symbols like $head aren't supported — use a plain name (e.g. xhat, xbar)")
+    elseif length(args) == 1 && _is_variable(head)
+        # A variable before a bracket, `x(x+1)` or `ω(t)`: the Compute Engine reads it as applying a
+        # function; on a math keyboard it is a product.
+        return "(" * _clean_symbol(head) * "*" * args[1] * ")"
     else
         # Best-effort fallback: treat the head as a lowercase Giac function.
         return lowercase(head) * "(" * join(args, ",") * ")"
     end
 end
+
+# A user's symbol rather than a Compute Engine function head: those are capitalised (`Sin`, `Max`).
+_is_variable(head::AbstractString) = !isempty(head) && (islowercase(first(head)) || haskey(_GREEK, first(head)))
 
 # MathJSON heads for accents/decorations on a variable — no clean GIAC symbol exists for these.
 const _DECORATIONS = Set([

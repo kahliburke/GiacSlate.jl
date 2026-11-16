@@ -18,10 +18,18 @@
     import('@cortex-js/compute-engine'),
   ]);
   if (ml.MathfieldElement) {
-    ml.MathfieldElement.fontsDirectory  = 'https://cdn.jsdelivr.net/npm/mathlive/dist/fonts';
+    ml.MathfieldElement.fontsDirectory  = 'https://cdn.jsdelivr.net/npm/mathlive@0.111.4/fonts';
     ml.MathfieldElement.soundsDirectory = null;
     if (ce.ComputeEngine) ml.MathfieldElement.computeEngine = new ce.ComputeEngine();
   }
+  // A field's expression as MathJSON (a string; "" when empty): its LaTeX read by the Compute
+  // Engine, which MathLive no longer does itself. What can't be read is an ["Error", …] node.
+  const mathJson = mf => {
+    const tex = mf.getValue('latex-unstyled');
+    if (!tex.trim()) return '';
+    try { return JSON.stringify(ml.MathfieldElement.computeEngine.parse(tex).json); }
+    catch (e) { return JSON.stringify(['Error', `'${(e && e.message) || e}'`]); }
+  };
 
   // Add a "matrices / templates" tab to the virtual keyboard (a GLOBAL palette setting, so
   // it shows for every math field). Templates insert with #? placeholders you tab through;
@@ -187,7 +195,7 @@
       // would normalise/lose it, e.g. `=1+5` → `1+5`). Fix it and it commits.
       const sync = dir => {
         if (!dir && !mf.isConnected) return;
-        let mj = mf.getValue('math-json'); if (typeof mj !== 'string') mj = JSON.stringify(mj);
+        const mj = mathJson(mf);
         if (mj.indexOf('"Error"') !== -1) {            // MathLive couldn't parse it → keep it, flag, don't commit
           flagErr('not valid math: ' + mjError(mj));
           return;

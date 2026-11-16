@@ -1,5 +1,5 @@
-// Sandbox prototype: an isolated CodeMirror 6 editor (our own, NOT Slate's cell
-// editor) where a live MathLive <math-field> sits INLINE in the code. The document
+// Sandbox prototype: an isolated CodeMirror 6 editor (its own instance, NOT Slate's cell
+// editor, built from Slate's CodeMirror bundle) where a live MathLive <math-field> sits INLINE in the code. The document
 // text is Julia with `math"…latex…"` literals; a replace-decoration swaps each such
 // literal for a live, always-editable math field. Editing the field writes the new
 // LaTeX straight back into the document. Ctrl-M inserts a fresh inline field.
@@ -46,20 +46,27 @@
     document.head.appendChild(st);
   }
 
-  const [state, view, commands, language, legacy, ml, ce] = await Promise.all([
-    import('@codemirror/state'),
-    import('@codemirror/view'),
-    import('@codemirror/commands'),
-    import('@codemirror/language'),
-    import('@codemirror/legacy-modes/mode/julia'),
+  // CodeMirror is Slate's own bundle (window.CM6), the copy the notebook's editors use, with its
+  // Julia grammar and highlighting.
+  const CM = window.CM6;
+  if (!CM || !CM.cmView) { console.error('giac mathcode: Slate\'s CM6 bundle is missing'); return; }
+  const [ml, ce] = await Promise.all([
     import('mathlive'),          // defines <math-field>
     import('@cortex-js/compute-engine'),
   ]);
-  const { EditorState, Compartment } = state;
-  const { EditorView, Decoration, WidgetType, ViewPlugin, keymap, lineNumbers } = view;
-  const { defaultKeymap, history, historyKeymap } = commands;
-  const { StreamLanguage } = language;
-  const juliaLang = StreamLanguage.define(legacy.julia);
+  const { EditorState, Compartment, EditorView, Decoration, WidgetType, ViewPlugin, keymap,
+          defaultKeymap, history, historyKeymap } = CM;
+  const { lineNumbers } = CM.cmView;
+  const juliaLang = [CM.julia(), CM.syntaxHighlighting(CM.juliaHighlightStyle)];
+  if (ce.ComputeEngine) ml.MathfieldElement.computeEngine = new ce.ComputeEngine();
+  // A field's expression as MathJSON (a string; "" when empty): its LaTeX read by the Compute
+  // Engine, which MathLive no longer does itself. What can't be read is an ["Error", …] node.
+  const mathJson = mf => {
+    const tex = mf.getValue('latex-unstyled');
+    if (!tex.trim()) return '';
+    try { return JSON.stringify(ml.MathfieldElement.computeEngine.parse(tex).json); }
+    catch (e) { return JSON.stringify(['Error', `'${(e && e.message) || e}'`]); }
+  };
 
   // The inline-math literal: OPEN + <LaTeX> + CLOSE. Everything derives from these two
   // strings — no hand-counted offsets — so the delimiter could change (e.g. giac"…")
@@ -268,8 +275,7 @@
     RE.lastIndex = 0;
     const code = view_.state.doc.toString().replace(RE, () => {
       const mf = fields[i++];
-      let mj = mf ? mf.getValue('math-json') : '';
-      if (typeof mj !== 'string') mj = JSON.stringify(mj);
+      const mj = mf ? mathJson(mf) : '';
       return 'GiacSlate.mathfield_to_giac(raw"""' + mj + '""")';
     });
     if (errSpan) { errSpan.textContent = ''; errSpan.style.color = 'var(--text,#d7dae1)'; }
