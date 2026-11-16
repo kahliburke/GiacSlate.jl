@@ -50,7 +50,18 @@ function giac_src_to_tex(src::AbstractString)
     isempty(strip(src)) && return ""
     g = Giac.giac_eval(_canon_src(String(src)))    # canonicalise so a typed ω displays as \omega
     strip(string(g)) == "undef" && error("not a valid GIAC expression")
-    _giac_tex(g)
+    _field_tex(_giac_tex(g))
+end
+
+# GIAC writes a matrix as an `array` between `\left(` and `\right)`; MathLive draws that with the
+# rows set low under tall brackets. The matrix environments mean the same and draw true.
+function _field_tex(tex::AbstractString)
+    occursin("\\begin{array}", tex) || return String(tex)
+    t = replace(tex, r"\\left\(\s*\\begin\{array\}\{[lcr|]*\}" => "\\begin{pmatrix}",
+                     r"\\end\{array\}\s*\\right\)" => "\\end{pmatrix}",
+                     r"\\left\[\s*\\begin\{array\}\{[lcr|]*\}" => "\\begin{bmatrix}",
+                     r"\\end\{array\}\s*\\right\]" => "\\end{bmatrix}")
+    String(t)
 end
 
 # MathLive MathJSON → giac SOURCE string (write-back side). Empty / error payloads → "".

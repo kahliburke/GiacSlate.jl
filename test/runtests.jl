@@ -23,6 +23,14 @@ using SlateExtensionsBase: slate_render
         @test count("\\hphantom{\\begin{matrix}\\displaystyle", html) == 2
     end
 
+    @testset "a matrix reaches a math field as a matrix environment" begin
+        @test GiacSlate._field_tex(raw"\left(\begin{array}{cc}x&y\\1&2\end{array}\right)") ==
+              raw"\begin{pmatrix}x&y\\1&2\end{pmatrix}"
+        @test GiacSlate._field_tex(raw"\frac{1}{x}") == raw"\frac{1}{x}"
+        tex = giac_src_to_tex("matrix([[x,y,4],[5,6,x],[4,6,1]])")
+        @test occursin(raw"\begin{pmatrix}", tex) && !occursin("array", tex)
+    end
+
     @testset "MathJSON from the Compute Engine becomes GIAC source" begin
         src = GiacSlate._giac_src
         @test src(Any["x", Any["Add", "x", 1]]) == "(x*(x+1))"          # a variable before a bracket multiplies
